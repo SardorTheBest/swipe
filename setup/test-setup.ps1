@@ -16,6 +16,14 @@ function Run([string]$f, [string[]]$a) { $p = Start-Process $f $a -PassThru; if 
 function Open-App([string]$f) { $p = Start-Process $f -PassThru; $ok = Wait-For { $p.Refresh(); $p.HasExited -or $p.MainWindowHandle -ne 0 } 20; Is ($ok -and -not $p.HasExited -and $p.MainWindowTitle -eq 'Swipe') "окно открылось: $($p.MainWindowTitle)"; $p }
 function Close-App($p) { Start-Sleep -Seconds 2; [void]$p.CloseMainWindow(); Is ($p.WaitForExit(8000)) 'закрылось без зависания' }
 
+# Нажатия через специальные возможности Windows: мышь не занимают.
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$ae = [Windows.Automation.AutomationElement]
+function Get-Window($p) { [void](Wait-For { $p.Refresh(); $p.MainWindowHandle -ne 0 } 20); Start-Sleep -Milliseconds 700; $ae::FromHandle($p.MainWindowHandle) }
+function Get-Element($w, [string]$id) { $w.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition($ae::AutomationIdProperty, $id))) }
+function Read-Text($w, [string]$id) { try { (Get-Element $w $id).Current.Name } catch { '' } }
+function Push-Button($w) { (Get-Element $w 'Yes').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+
 if ((Test-Path $dir) -or (Test-Path $data) -or (Test-Path $key)) { Say 'Swipe уже установлен, проверку не начинаю.'; if ($Out) { $lines | Set-Content $Out -Encoding utf8 }; exit 2 }
 $keep = $null; if (Test-Path $desk) { $keep = Join-Path ([IO.Path]::GetTempPath()) "swipe-lnk-$PID.lnk"; Copy-Item $desk $keep }
 $old = Target $desk; $tmp = Join-Path ([IO.Path]::GetTempPath()) "swipe-portable-$PID"
@@ -43,6 +51,18 @@ try {
   $p = Open-App "$tmp\Swipe\Swipe.exe"; Close-App $p
   Is (Test-Path "$tmp\Swipe\data\protected.txt") 'память рядом с программой'
   Is (-not (Test-Path $data)) 'в профиле ничего не появилось'
+
+  # На занятом компьютере чужой щелчок может свернуть окно и сорвать эту часть.
+  Say 'Кнопками, как человек'
+  $p = Start-Process $setup -PassThru; $w = Get-Window $p; Is ((Read-Text $w 'Title') -like 'Установить Swipe *') 'окно установки'
+  Push-Button $w; Is (Wait-For { (Read-Text $w 'Title') -eq 'Готово' } 15) 'после «Установить» написано «Готово»'
+  Push-Button $w; Is ($p.WaitForExit(5000)) '«Открыть Swipe» закрывает установщик'
+  Is (Wait-For { Get-Process Swipe -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne 0 } } 15) 'и открывает программу'
+  $p = Start-Process "$dir\Uninstall.exe" -PassThru; $w = Get-Window $p; Is ((Read-Text $w 'Title') -eq 'Удалить Swipe?') 'окно удаления'
+  Push-Button $w; Is (Wait-For { (Read-Text $w 'Title') -eq 'Swipe удалён' } 15) 'после «Удалить» написано «Swipe удалён»'
+  Start-Sleep -Seconds 4; Is (-not $p.HasExited -and (Read-Text $w 'Title') -eq 'Swipe удалён') 'окно само не закрывается'
+  Push-Button $w; Is ($p.WaitForExit(5000)) '«Закрыть» закрывает'
+  Is (Wait-For { -not (Test-Path $dir) } 12) 'папки программы нет'; Is (-not (Test-Path $data) -and -not (Test-Path $desk) -and -not (Test-Path $menu) -and -not (Test-Path $key)) 'памяти, ярлыков и записи в списке программ нет'
 } catch { $script:bad++; Say "СБОЙ: $_" }
 finally {
   if ($keep) { Copy-Item $keep $desk -Force; Remove-Item $keep; Is ((Target $desk) -eq $old) 'прежний ярлык на месте' }
