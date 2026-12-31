@@ -1,0 +1,8 @@
+# Личное: решения, список файлов и журнал
+/data/
+# Собирается заново
+*.exe
+/dist/
+/_probe/
+/_probe-data/
+/test/setup-result.txt

@@ -1,0 +1,31 @@
+# Сборка и проверки на чистой Windows.
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Сборка
+        shell: powershell
+        run: |
+          .\build.ps1 -Release
+          .\build.ps1 -Test
+      - name: Проверки на пробной папке
+        shell: powershell
+        run: |
+          .\test\SwipeTest.exe
+          exit $LASTEXITCODE
+      - name: Установка, запуск, обновление, удаление
+        if: always()
+        shell: powershell
+        run: |
+          .\setup\test-setup.ps1
+          exit $LASTEXITCODE
